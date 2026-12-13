@@ -1,0 +1,157 @@
+{% comment %}
+The client-facing document, and the source PDF is printed from.
+
+Deliberately NOT extending `ops/base.html`. That shell uses
+`prefers-color-scheme` and `color-mix()`, neither of which WeasyPrint handles
+usefully, and a document going to a client must not inherit operator chrome —
+the nav, the sign-out button, the operator's own email address.
+
+CSS is inline for the same reason the operator shell's is: a worker rendering a
+PDF has no static-file pipeline, and a stylesheet that resolves in development
+and 404s in a container is a failure that only shows up in the artefact.
+{% endcomment %}{% load export_text %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+{% comment %}WeasyPrint reads these into the PDF's /CreationDate and /ModDate. Without
+them it stamps the clock, and two PDFs of one publication differ for no reason —
+which makes ExportArtifact.sha256 worthless.{% endcomment %}
+<meta name="dcterms.created" content="{{ document.metadata_date }}">
+<meta name="dcterms.modified" content="{{ document.metadata_date }}">
+<title>{{ document.title }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 22mm 20mm 20mm;
+    @bottom-center { content: counter(page); font: 9pt Georgia, serif; color: #6b6864; }
+    @top-left { content: string(running); font: 7.5pt "DejaVu Sans", Helvetica, sans-serif; color: #6b6864; }
+    @bottom-left { content: string(footer); font: 7.5pt "DejaVu Sans", Helvetica, sans-serif; color: #6b6864; }
+  }
+  /* Carries the running header and footer into @page. Not display:none —
+     WeasyPrint ignores string-set on elements that generate no box — so they
+     are rendered at zero size instead. */
+  .running { string-set: running content(); }
+  .footer-text { string-set: footer content(); }
+  .running, .footer-text { font-size: 0; line-height: 0; height: 0; overflow: hidden; margin: 0; }
+  .brand {
+    font-family: "DejaVu Sans", Helvetica, Arial, sans-serif;
+    font-size: 8.5pt; font-weight: bold; letter-spacing: .14em;
+    color: #fff; background: #14284a; padding: 8pt 10pt; margin: 0 0 18pt;
+  }
+  /* Consultancy logo on its own dark band at left, client logo at right. */
+  table.masthead { margin: 0 0 18pt; border-bottom: .5pt solid #d9d6d0; }
+  table.masthead td { border: 0; padding: 0 0 10pt; vertical-align: middle; }
+  .masthead-brand img { height: 12mm; width: auto; display: block; }
+  .masthead-brand .brand-text { font-family: "DejaVu Sans", Helvetica, Arial, sans-serif; font-size: 8.5pt; font-weight: bold; letter-spacing: .14em; }
+  .masthead-client { text-align: right; }
+  .masthead-client img { height: 8mm; width: auto; display: inline-block; vertical-align: middle; }
+  .prepared-for {
+    display: block; margin-bottom: 3pt;
+    font-family: "DejaVu Sans", Helvetica, Arial, sans-serif;
+    font-size: 7pt; letter-spacing: .12em; text-transform: uppercase; color: #6b6864;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 11pt; font-size: 9.5pt; }
+  th, td { text-align: left; vertical-align: top; padding: 4pt 6pt; border-bottom: .5pt solid #d9d6d0; }
+  th { font-family: "DejaVu Sans", Helvetica, Arial, sans-serif; font-size: 8.5pt; color: #14284a; border-bottom: 1pt solid #14284a; }
+  tr { page-break-inside: avoid; }
+  html { font-size: 11pt; }
+  /* `@page` margins apply only when printing, so on screen the same file would
+     open edge-to-edge. Scoped to screen so the PDF keeps its page margins and
+     does not get these on top of them. */
+  @media screen {
+    body { max-width: 46em; margin: 0 auto; padding: 36px 26px 72px; }
+  }
+  body {
+    margin: 0;
+    font-family: Georgia, "DejaVu Serif", serif;
+    line-height: 1.5;
+    color: #1c1b19;
+    background: #fff;
+  }
+  .notice {
+    border: 1.5pt solid #a32b20;
+    color: #a32b20;
+    font-family: "DejaVu Sans", Helvetica, Arial, sans-serif;
+    font-size: 9.5pt;
+    font-weight: bold;
+    letter-spacing: .08em;
+    padding: 7pt 10pt;
+    margin-bottom: 16pt;
+    text-align: center;
+  }
+  h1 { font-size: 21pt; line-height: 1.15; margin: 0 0 6pt; }
+  .meta {
+    font-family: "DejaVu Sans", Helvetica, Arial, sans-serif;
+    font-size: 9.5pt;
+    color: #6b6864;
+    margin: 0 0 20pt;
+    padding-bottom: 10pt;
+    border-bottom: .5pt solid #d9d6d0;
+  }
+  .summary { font-size: 12pt; margin: 0 0 20pt; }
+  h2 {
+    font-family: "DejaVu Sans", Helvetica, Arial, sans-serif;
+    font-size: 12pt;
+    margin: 20pt 0 7pt;
+    /* Never leave a heading alone at the foot of a page. */
+    page-break-after: avoid;
+  }
+  p { margin: 0 0 9pt; orphans: 2; widows: 2; }
+  a { color: #14284a; }
+  ul { margin: 0 0 9pt; padding-left: 16pt; }
+  li { margin-bottom: 4pt; }
+  .provenance {
+    margin-top: 22pt;
+    padding-top: 9pt;
+    border-top: .5pt solid #d9d6d0;
+    font-family: "DejaVu Sans", Helvetica, Arial, sans-serif;
+    font-size: 8.5pt;
+    color: #6b6864;
+  }
+</style>
+</head>
+<body>
+  {% if document.brand %}
+    {% if document.brand_logo or document.client_logo %}
+      <table class="masthead"><tr>
+        <td class="masthead-brand">{% if document.brand_logo %}<img src="{{ document.brand_logo.data_uri }}" alt="{{ document.brand }}">{% else %}<span class="brand-text">{{ document.brand|upper }}</span>{% endif %}</td>
+        <td class="masthead-client">{% if document.client_logo %}<span class="prepared-for">Prepared for</span><img src="{{ document.client_logo.data_uri }}" alt="{{ document.organization_name }}">{% endif %}</td>
+      </tr></table>
+    {% else %}
+      <div class="brand">{{ document.brand|upper }}</div>
+    {% endif %}
+    <div class="running">{{ document.running_header }}</div>
+    <div class="footer-text">{{ document.running_footer }}</div>
+  {% endif %}
+  {% if document.has_notice %}<div class="notice">{{ document.notice }}</div>{% endif %}
+
+  <h1>{{ document.title }}</h1>
+  <p class="meta">
+    {{ document.type_label }} · Prepared for {{ document.organization_name }}{% if document.dated %} · {{ document.dated|date:"j F Y" }}{% endif %}
+  </p>
+
+  {% if document.summary %}<p class="summary">{{ document.summary }}</p>{% endif %}
+
+  {% for section in document.sections %}
+    <h2>{{ section.heading }}</h2>
+    {% for block in section.blocks %}
+      {% if block.is_bullets %}
+        <ul>{% for item in block.items %}<li>{{ item|linked }}</li>{% endfor %}</ul>
+      {% elif block.is_table %}
+        <table>
+          <thead><tr>{% for cell in block.header %}<th>{{ cell|linked }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for row in block.rows %}<tr>{% for cell in row %}<td>{{ cell|linked }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        </table>
+      {% else %}
+        <p>{{ block.text|linked }}</p>
+      {% endif %}
+    {% endfor %}
+  {% endfor %}
+
+  {% if not document.provenance.is_empty %}
+    <p class="provenance">
+      Built from{% if document.provenance.client_profile_version %} client profile {{ document.provenance.client_profile_version }}{% endif %}{% if document.provenance.domain_pack_version %}{% if document.provenance.client_profile_version %},{% endif %} domain pack {{ document.provenance.domain_pack_version }}{% endif %}.
+    </p>
+  {% endif %}
+</body>
+</html>

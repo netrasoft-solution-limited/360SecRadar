@@ -1,0 +1,236 @@
+{% extends "ops/base.html" %}
+{% block title %}{{ output.title }}{% endblock %}
+
+{% block content %}
+  <h1>{{ output.title }}{% if output.is_illustrative %} <span class="pill illustrative">illustrative</span>{% endif %}</h1>
+  <p class="lede">
+    <a href="{% url 'ops-outputs' %}">← Outputs</a> ·
+    {{ output.get_type_display }} for {{ organization.name }}
+  </p>
+
+  <div class="card">
+    <div class="row">
+      <span class="name">Where it is</span>
+      {% if live %}<span class="state stored">published</span>
+      {% else %}<span class="state missing">{{ output.get_state_display|lower }}</span>{% endif %}
+    </div>
+    <p class="note">
+      {% if live %}
+        v{{ live.version_number }} published {{ live.published_at|date:"j M Y, H:i" }} by
+        {{ live.published_by_label }}.
+        {% comment %}"Sent" only with a delivery record behind it. The 1 October brief
+        showed "Sent to the client" from a notification timestamp alone, with
+        no delivery and nobody at the client receiving anything.{% endcomment %}
+        {% if deliveries %}
+          Sent for review to {{ deliveries.0.recipients|join:", " }} {{ deliveries.0.sent_at|date:"j M Y, H:i" }}
+          by {{ deliveries.0.sent_by_label }} — see Sent below.
+        {% elif live.notified_at %}
+          <b>Not delivered.</b> A notification was recorded {{ live.notified_at|date:"j M Y, H:i" }},
+          but there is no delivery record: nothing shows that it was sent for review.
+        {% else %}<b>Not sent yet.</b>{% endif %}
+      {% else %}
+        Nothing is published. Approving is an internal record; publishing is the
+        separate gate. Any version can be emailed to the operator for review below.
+      {% endif %}
+    </p>
+  </div>
+
+  {% if record_notes %}
+    <div class="card" style="border-color:var(--warn)">
+      <span class="name">Record notes</span>
+      <p class="note">Added after the fact. They correct or clarify this record; the original
+        output, its versions and any exported file are unchanged.</p>
+      {% for n in record_notes %}
+        <p style="margin:8px 0 0">{{ n.text|linebreaksbr }}</p>
+        <p class="note">— {{ n.author_label }}, {{ n.at|date:"j M Y, H:i" }}</p>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if output.requires_expert_review %}
+    <div class="card">
+      <div class="row">
+        <span class="name">Expert sign-off</span>
+        {% if signed_off %}<span class="state stored">recorded</span>
+        {% else %}<span class="state unreadable">required before publishing</span>{% endif %}
+      </div>
+      <p class="note">
+        This type carries health or scientific content, so a named reviewer has
+        to be recorded before it can be published — a stricter bar than
+        approval, because publishing is what puts a claim in front of a client.
+      </p>
+      {% for review in reviews %}
+        <p class="note">
+          {{ review.reviewer_label }} — {{ review.discipline }},
+          {{ review.signed_off_at|date:"j M Y" }}{% if review.note %} · {{ review.note }}{% endif %}
+        </p>
+      {% endfor %}
+      {% if not signed_off %}
+        <form method="post" action="{% url 'ops-output-signoff' output.pk %}">
+          {% csrf_token %}
+          {% if reviewers %}
+            <label for="reviewer">Registered reviewer</label>
+            <select id="reviewer" name="reviewer" required>
+              {% for r in reviewers %}<option value="{{ r.name }}">{{ r.name }} — {{ r.qualification }}</option>{% endfor %}
+            </select>
+          {% else %}
+            <p class="note state unreadable">
+              No expert reviewer is registered, so this cannot be signed off yet. A sign-off
+              must name a registered reviewer, and not the operator recording it.
+              <a href="{% url 'ops-reviewers' %}?next={{ request.path|urlencode }}">Add a reviewer →</a>
+            </p>
+          {% endif %}
+          <label for="discipline">Discipline</label>
+          <input type="text" id="discipline" name="discipline" placeholder="Scientific / legal claims">
+          <label for="note">Note</label>
+          <input type="text" id="note" name="note">
+          <div class="actions"><button type="submit">Record the sign-off</button></div>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <div class="card">
+    <div class="row">
+      <span class="name">Versions</span>
+      {% if can_regenerate %}
+        <form method="post" action="{% url 'ops-output-regenerate' output.pk %}" class="inline">
+          {% csrf_token %}
+          <button type="submit" class="small secondary">Regenerate from current evidence</button>
+        </form>
+      {% endif %}
+    </div>
+    <p class="note">Regenerating and editing both create a new version. Earlier versions, and anything approved, published or sent, stay exactly as they were.{% if output.type == "content_brief" %} Regenerating a content package is one model call.{% endif %}</p>
+    <table>
+      <thead><tr><th>Version</th><th>State</th><th>Sections</th><th>Download</th><th></th></tr></thead>
+      <tbody>
+        {% for version in versions %}
+          <tr>
+            <td>v{{ version.number }}<div class="note">{{ version.created_at|date:"j M, H:i" }}</div></td>
+            <td class="muted">{{ version.get_state_display|lower }}</td>
+            <td class="muted">{{ version.body|length }}</td>
+            <td>
+              {% for fmt, label in formats %}
+                <a href="{% url 'ops-output-export' output.pk version.number fmt %}">{{ label }}</a>{% if not forloop.last %} · {% endif %}
+              {% endfor %}
+              {% if version.state != "published" and version.state != "delivered" %}
+                <div class="note">watermarked DRAFT</div>
+              {% endif %}
+            </td>
+            <td>
+              <a href="{% url 'ops-output-edit' output.pk version.number %}"><button type="button" class="small secondary">Read / edit</button></a>
+              <form method="post" class="inline">
+                {% csrf_token %}
+                {% if version.state == "draft" or version.state == "review ready" %}
+                  <button type="submit" class="small"
+                          formaction="{% url 'ops-output-approve' output.pk version.number %}">Approve</button>
+                {% elif version.state == "approved" %}
+                  <button type="submit" class="small"
+                          formaction="{% url 'ops-output-publish' output.pk version.number %}">Publish</button>
+                {% endif %}
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="empty">No versions.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <span class="name">Downloads</span>
+    {% if downloads %}
+      <table>
+        <thead><tr><th>When</th><th>Version</th><th>Format</th><th>By</th><th></th></tr></thead>
+        <tbody>
+          {% for d in downloads %}
+            <tr>
+              <td class="muted">{{ d.created_at|date:"j M, H:i" }}</td>
+              <td>v{{ d.version.number }}</td>
+              <td>{{ d.format|upper }}</td>
+              <td class="muted">{{ d.created_by_label }}</td>
+              <td class="muted">{% if d.was_draft %}watermarked DRAFT{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="empty">Nothing downloaded yet.</p>
+    {% endif %}
+  </div>
+
+  {% if latest %}
+    <div class="card">
+      <span class="name">Email it for review</span>
+      {% if recipients %}
+        <p class="note">
+          Goes only to {% for r in recipients %}{{ r.email }}{% if not forloop.last %}, {% endif %}{% endfor %}.
+          Nothing is ever emailed to {{ organization.name }} or its contacts; onward delivery is the operator's.
+          {% if not live %}An unpublished version goes as a watermarked DRAFT, and the email states
+          whether expert review is pending.{% endif %}
+        </p>
+        <form method="post" action="{% url 'ops-output-deliver' output.pk %}">
+          {% csrf_token %}
+          <label for="version">Version</label>
+          <select id="version" name="version">
+            {% for v in versions %}
+              <option value="{{ v.number }}">v{{ v.number }}{% if live and live.version_number == v.number %} (published){% else %} (draft){% endif %}</option>
+            {% endfor %}
+          </select>
+          <label>Formats to attach</label>
+          <div class="inline">
+            {% for fmt, label in formats %}
+              <label style="margin:0">
+                <input type="checkbox" name="formats" value="{{ fmt }}"
+                       {% if fmt == "pdf" or fmt == "docx" %}checked{% endif %}> {{ label }}
+              </label>
+            {% endfor %}
+          </div>
+          <label for="note">A covering note, if you want one</label>
+          <textarea id="note" name="note" placeholder="Flagging section two in particular."></textarea>
+          <div class="actions"><button type="submit">Send for review</button></div>
+        </form>
+      {% else %}
+        <p class="note" style="color:var(--bad)">
+          No review address is configured, so nothing can be sent.
+        </p>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  {% if live %}
+    <div class="card">
+      <span class="name">Withdraw it</span>
+      <p class="note">
+        Stops it being sent again. Anything already emailed <b>cannot be
+        recalled</b> — the reason you give goes in the audit record, which is
+        then the only account of what happened.
+      </p>
+      <form method="post" action="{% url 'ops-output-withdraw' output.pk %}">
+        {% csrf_token %}
+        <label for="reason">Why</label>
+        <input type="text" id="reason" name="reason" placeholder="Quote misattributed in section two" required>
+        <div class="actions"><button type="submit" class="danger">Withdraw</button></div>
+      </form>
+    </div>
+  {% endif %}
+
+  {% if deliveries %}
+    <div class="card">
+      <span class="name">Sent</span>
+      <table>
+        <tbody>
+          {% for d in deliveries %}
+            <tr>
+              <td>
+                {{ d.sent_at|date:"j M Y, H:i" }} · {{ d.recipients|length }} recipient(s)
+                <div class="note">{{ d.recipients|join:", " }} · {{ d.formats|join:", " }}</div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

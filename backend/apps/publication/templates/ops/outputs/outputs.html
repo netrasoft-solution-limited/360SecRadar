@@ -1,0 +1,74 @@
+{% extends "ops/base.html" %}
+{% block title %}Outputs{% endblock %}
+
+{% block content %}
+  <h1>Outputs</h1>
+  <p class="lede">
+    Drafted from a client's own evidence, approved, published, then sent. Those
+    are four separate steps on purpose — nothing reaches a client by accident.
+    <a href="{% url 'ops-reviewers' %}">Expert reviewers →</a>
+  </p>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>Output</th><th>Client</th><th>Type</th><th>State</th><th>Versions</th></tr></thead>
+      <tbody>
+        {% for row in outputs %}
+          <tr>
+            <td>
+              <a href="{% url 'ops-output' row.obj.pk %}">{{ row.obj.title }}</a>
+              {% if row.obj.is_illustrative %}<span class="pill illustrative">illustrative</span>{% endif %}
+              {% if row.notes %}<span class="pill illustrative">record note</span>{% endif %}
+            </td>
+            <td class="muted">{{ row.obj.organization.name }}</td>
+            <td class="muted">{{ row.obj.get_type_display }}</td>
+            <td>
+              {% if row.obj.state == "delivered" %}<span class="state stored">delivered</span>
+              {% elif row.obj.state == "published" %}<span class="state stored">published</span>
+              {% elif row.obj.state == "approved" %}<span class="state env">approved, not sent</span>
+              {% else %}<span class="state missing">{{ row.obj.get_state_display|lower }}</span>{% endif %}
+            </td>
+            <td class="muted">{{ row.versions }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="empty">Nothing drafted yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <span class="name">Draft one</span>
+    <p class="note">
+      A <b>trend brief</b> is built from the developments approved for that client in
+      Triage — each with its approved recommendation, quoted evidence and source links.
+      A <b>content brief</b> starts from one approved recommendation: use the button on
+      its Signal Review page. If nothing is approved yet, this will say so rather than
+      produce an empty document.
+    </p>
+    <form method="post" action="{% url 'ops-outputs' %}">
+      {% csrf_token %}
+      <label for="organization">Client</label>
+      <select id="organization" name="organization" required>
+        {% for org in organizations %}<option value="{{ org.slug }}">{{ org.name }}</option>{% endfor %}
+      </select>
+      <label for="type">Type</label>
+      <select id="type" name="type">
+        {% for value, label, available in types %}
+          <option value="{{ value }}" {% if not available %}disabled{% endif %}>
+            {{ label }}{% if not available %} — not built yet{% endif %}
+          </option>
+        {% endfor %}
+      </select>
+      <label for="title">Title</label>
+      <input type="text" id="title" name="title" placeholder="Leave blank for “Client — trend brief, date”">
+      <label for="summary">Summary, if you want one</label>
+      <input type="text" id="summary" name="summary">
+      <label class="check">
+        <input type="checkbox" name="is_illustrative" value="1">
+        Illustrative — demonstration content, labelled as such on every export
+      </label>
+      <div class="actions"><button type="submit">Draft it</button></div>
+    </form>
+  </div>
+{% endblock %}

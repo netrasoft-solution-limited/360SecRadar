@@ -1,0 +1,122 @@
+{% extends "ops/base.html" %}
+{% comment %}
+One client, and every action from one page. The operator should not have to
+remember which screen does what.
+{% endcomment %}
+{% block title %}{{ organization.name }}{% endblock %}
+
+{% block content %}
+  <h1>{{ organization.name }}</h1>
+  <p class="lede">
+    <a href="{% url 'ops-clients' %}">← All clients</a> ·
+    <a href="{% url 'ops-cycle' organization.slug %}"><b>Research cycle →</b></a> ·
+    <a href="{% url 'ops-client-contacts' organization.slug %}">Contacts ({{ contacts|length }})</a>
+  </p>
+
+  <div class="card">
+    <div class="row">
+      <span class="name">Profile</span>
+      {% if profile %}
+        <span class="state stored">v{{ profile.number }} live</span>
+      {% else %}
+        <span class="state missing">none — this client cannot be scored yet</span>
+      {% endif %}
+    </div>
+
+    {% if profile %}
+      <p class="note">
+        {{ profile.assets.count }} asset(s), {{ profile.terms.count }} audience/priority/competitor
+        term(s).{% if profile.label %} {{ profile.label }}.{% endif %}
+      </p>
+      <div class="actions">
+        <a href="{% url 'ops-client-profile' organization.slug profile.number %}">
+          <button type="button" class="secondary">View v{{ profile.number }}</button>
+        </a>
+        <a href="{% url 'ops-client-relevance' organization.slug %}">
+          <button type="button">Relevance &amp; scoring</button>
+        </a>
+        <form method="post" action="{% url 'ops-client-profile-draft' organization.slug %}">
+          {% csrf_token %}<button type="submit" class="secondary">Draft a new version</button>
+        </form>
+      </div>
+    {% else %}
+      <p class="note">
+        Start one by hand and add what they sell, import a product list below, or
+        read their storefront. Nothing is scored until a version is made live.
+      </p>
+      <form method="post" action="{% url 'ops-client-profile-draft' organization.slug %}">
+        {% csrf_token %}
+        <div class="actions"><button type="submit">Start a profile by hand</button></div>
+      </form>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <span class="name">Import a product list or profile</span>
+    <p class="note">
+      A <b>CSV product list</b> with a <code>name</code> column (optional:
+      <code>kind</code>, <code>terms</code> separated by <code>;</code>,
+      <code>weight</code>) is added to a copy of the live profile. A
+      <b>JSON profile</b> — the file the Export link on any version downloads —
+      replaces it whole. A <b>full catalogue inventory</b> (columns <code>product</code>
+      and <code>primary_listening_family</code>, like the full-portfolio sheet) replaces
+      the products, assigns each listing to its family, and keeps the live profile's
+      audiences, priorities and any words added by hand. Either way you get a draft to
+      review; nothing goes live until you say so.
+    </p>
+    <form method="post" action="{% url 'ops-client-profile-import' organization.slug %}"
+          enctype="multipart/form-data">
+      {% csrf_token %}
+      <label for="file">File</label>
+      <input type="file" id="file" name="file" accept=".csv,.json,text/csv,application/json" required>
+      <label for="label">Why this version exists (optional)</label>
+      <input type="text" id="label" name="label" placeholder="Product list from Acme, October">
+      <div class="actions"><button type="submit">Import as a draft</button></div>
+    </form>
+  </div>
+
+  <div class="card">
+    <span class="name">Read their storefront</span>
+    <p class="note">
+      Reads the product catalogue and drafts a profile from it — the products,
+      the words people would say for them, and the category. It never activates
+      what it finds: a shop says what a client sells, not which product carries
+      the margin or who they sell to.
+    </p>
+    <form method="post" action="{% url 'ops-client-discover' organization.slug %}">
+      {% csrf_token %}
+      <label for="store_url">Storefront address</label>
+      <input type="text" id="store_url" name="store_url" placeholder="https://example.com" required>
+      <div class="actions"><button type="submit">Read it</button></div>
+    </form>
+  </div>
+
+  <div class="card">
+    <span class="name">Profile versions</span>
+    <table>
+      <thead><tr><th>Version</th><th>Label</th><th>Contents</th><th>Created</th><th></th></tr></thead>
+      <tbody>
+        {% for version in versions %}
+          <tr>
+            <td>
+              v{{ version.number }}
+              {% if version.is_current %}<span class="pill live">live</span>{% endif %}
+            </td>
+            <td class="muted">{{ version.label|default:"—" }}</td>
+            <td class="muted">{{ version.assets.count }} assets · {{ version.terms.count }} terms</td>
+            <td class="muted">{{ version.created_at|date:"j M Y, H:i" }}</td>
+            <td>
+              <a href="{% url 'ops-client-profile' organization.slug version.number %}">
+                {% if version.is_current %}view{% else %}review{% endif %}
+              </a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="empty">
+            No profile yet — start one by hand, import a list, or read their storefront above.
+          </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}
